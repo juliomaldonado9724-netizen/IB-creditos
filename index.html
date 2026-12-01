@@ -1147,7 +1147,12 @@ if(page==="collections")renderCalendar();
 if(page==="statistics")renderStatistics();
 if(page==="commissions")renderCommissions();
 if(page==="payments")renderWeeklyPayments();
-if(page==="attendance")renderAttendance();
+if(page==="attendance"){
+const todayStr=localDateString(new Date());
+attendanceMonthDate=new Date();
+selectedAttendanceDate=todayStr;
+renderAttendance();
+}
 if(page==="notifications")renderNotifications();
 if(page==="settings")updateAdminSettingsUI();
 }
@@ -2051,7 +2056,7 @@ btn.disabled=false;
 }
 });
 
-// ASISTENCIA DEL EMPLEADO
+// ASISTENCIA COMPARTIDA (VISIBLE PARA EL JEFE Y EL EQUIPO)
 function subscribeAttendance(){
 if(unsubscribeAttendance)unsubscribeAttendance();
 unsubscribeAttendance=onSnapshot(query(collection(db,"attendance_records"),orderBy("date","desc")),snapshot=>{
@@ -2064,14 +2069,7 @@ $("attendance-day-detail").innerHTML='<div class="empty">No se pudieron cargar l
 }
 
 function attendanceForDate(dateStr){
-const uid=auth.currentUser?.uid||"";
-const email=(auth.currentUser?.email||"").toLowerCase();
-const matches=attendanceRecords.filter(r=>{
-if(r.date!==dateStr)return false;
-if(uid&&r.userId)return r.userId===uid;
-if(email&&r.userEmail)return String(r.userEmail).toLowerCase()===email;
-return true;
-});
+const matches=attendanceRecords.filter(r=>r.date===dateStr);
 return matches[0]||null;
 }
 
@@ -2082,21 +2080,19 @@ const todayRecord=attendanceForDate(todayStr);
 $("attendance-today-label").textContent=`Hoy · ${fmtDate(todayStr)}`;
 if(todayRecord){
 const timeStr=todayRecord.markedAt?new Date(todayRecord.markedAt).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"}):"";
+const who=formatActorName(todayRecord.userEmail||"Empleado");
 $("attendance-today-status").textContent="Firmada";
 $("attendance-today-status").className="value green-text";
 $("attendance-today-badge").textContent=timeStr?`Firmada ${timeStr}`:"Firmada";
 $("attendance-today-badge").className="badge ok";
-$("attendance-today-detail").textContent=`Asistencia registrada${timeStr?` a las ${timeStr}`:""}${todayRecord.note?` · "${todayRecord.note}"`:""}.`;
+$("attendance-today-detail").textContent=`Firmada por ${who}${timeStr?` a las ${timeStr}`:""}${todayRecord.note?` · "${todayRecord.note}"`:""}.`;
 $("sign-attendance-btn").textContent="Actualizar firma de hoy";
-if(!$("attendance-note").value&&todayRecord.note){
-$("attendance-note").value=todayRecord.note;
-}
 }else{
 $("attendance-today-status").textContent="Sin firmar";
 $("attendance-today-status").className="value orange-text";
 $("attendance-today-badge").textContent="Pendiente";
 $("attendance-today-badge").className="badge warn";
-$("attendance-today-detail").textContent="Todavía no marcaste tu asistencia de hoy.";
+$("attendance-today-detail").textContent="Todavía no hay asistencia firmada para hoy.";
 $("sign-attendance-btn").textContent="Firmar asistencia hoy";
 }
 
@@ -2105,15 +2101,12 @@ const month=attendanceMonthDate.getMonth();
 $("attendance-calendar-title").textContent=attendanceMonthDate.toLocaleDateString("es-AR",{month:"long",year:"numeric"});
 
 const monthPrefix=`${year}-${String(month+1).padStart(2,"0")}-`;
-const uid=auth.currentUser?.uid||"";
-const email=(auth.currentUser?.email||"").toLowerCase();
-const monthCount=attendanceRecords.filter(r=>{
-if(!String(r.date||"").startsWith(monthPrefix))return false;
-if(uid&&r.userId)return r.userId===uid;
-if(email&&r.userEmail)return String(r.userEmail).toLowerCase()===email;
-return true;
-}).length;
-$("attendance-month-count").textContent=monthCount;
+const monthDates=new Set(
+attendanceRecords
+.filter(r=>String(r.date||"").startsWith(monthPrefix))
+.map(r=>r.date)
+);
+$("attendance-month-count").textContent=monthDates.size;
 
 const first=new Date(year,month,1).getDay();
 const days=new Date(year,month+1,0).getDate();
@@ -2168,7 +2161,7 @@ const todayStr=localDateString(new Date());
 const note=$("attendance-note").value.trim();
 const status=$("attendance-status");
 const btn=$("sign-attendance-btn");
-const docId=`${user.uid}_${todayStr}`;
+const docId=`attendance_${todayStr}`;
 const nowIso=new Date().toISOString();
 
 btn.disabled=true;
