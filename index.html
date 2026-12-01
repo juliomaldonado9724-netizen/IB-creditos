@@ -403,6 +403,27 @@ padding:18px;
 margin-top:10px
 }
 
+/* Asistencia */
+.attendance-sign-box{
+background:var(--card);
+border:1px solid var(--border);
+border-radius:16px;
+padding:20px;
+margin-top:14px
+}
+.day.attended{
+background:var(--green-soft);
+border-color:var(--green-strong)
+}
+.day-mark{
+font-size:.66rem;
+font-weight:700;
+color:var(--green-strong);
+margin-top:6px;
+line-height:1.25;
+overflow-wrap:anywhere
+}
+
 /* Resto de secciones */
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:14px 0}
@@ -434,8 +455,8 @@ margin-top:10px
 .day{min-height:82px;padding:8px;background:var(--card);border:1px solid var(--border);border-radius:10px;cursor:pointer;min-width:0;transition:border-color .15s ease}
 .day:hover{border-color:var(--green-strong)}
 .day.selected{border:2px solid var(--green-strong)}
-.day.today{background:var(--green-soft)}
-.day.empty{background:transparent;border:0;cursor:default}
+.day.today{box-shadow:inset 0 0 0 1px var(--green-strong)}
+.day.empty{background:transparent;border:0;cursor:default;box-shadow:none}
 .day-total{font-size:.68rem;font-weight:650;color:var(--green-strong);margin-top:6px;overflow-wrap:anywhere}
 .day-count{font-size:.65rem;color:var(--muted)}
 .month-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px}
@@ -487,7 +508,7 @@ details summary{cursor:pointer;color:var(--green-strong);font-weight:600;padding
 .stat{padding:13px}
 .stat .value{font-size:1.15rem}
 .day{min-height:66px;padding:5px}
-.day-total{font-size:.6rem}
+.day-total,.day-mark{font-size:.58rem}
 .day-count{font-size:.58rem}
 }
 
@@ -549,6 +570,7 @@ body{background:white;color:black}
 <button data-page="statistics">Estadísticas</button>
 <button data-page="commissions">Comisiones</button>
 <button data-page="payments">Pagos</button>
+<button data-page="attendance">Asistencia</button>
 <button data-page="notifications"><span>Avisos</span><span id="notification-count"></span></button>
 <button data-page="settings">Configuración</button>
 </nav>
@@ -721,6 +743,48 @@ body{background:white;color:black}
 
 <h3 class="subtitle">Detalle de descuentos registrados</h3>
 <div id="weekly-discounts-list"></div>
+</div>
+</section>
+
+<!-- ASISTENCIA DEL EMPLEADO -->
+<section id="page-attendance" class="section">
+<div class="panel">
+<h2 class="section-title">Asistencia</h2>
+<p class="muted">Firmá tu asistencia diaria para dejar respaldo de los días trabajados.</p>
+
+<div class="stats">
+<div class="stat"><div class="muted">Días firmados este mes</div><div class="value green-text" id="attendance-month-count">0</div></div>
+<div class="stat"><div class="muted">Estado de hoy</div><div class="value" id="attendance-today-status">Sin firmar</div></div>
+</div>
+
+<div class="attendance-sign-box">
+<div class="row" style="margin-bottom:12px">
+<div>
+<strong id="attendance-today-label">Hoy</strong>
+<div class="muted" id="attendance-today-detail">Todavía no marcaste tu asistencia de hoy.</div>
+</div>
+<span class="badge warn" id="attendance-today-badge">Pendiente</span>
+</div>
+<form id="attendance-form">
+<label>Aclaración o jornada (opcional)</label>
+<input id="attendance-note" maxlength="200" placeholder="Ej. Jornada completa, atención en oficina...">
+<div class="row" style="margin-top:12px">
+<button type="submit" id="sign-attendance-btn">Firmar asistencia hoy</button>
+<span id="attendance-status" class="muted"></span>
+</div>
+</form>
+</div>
+
+<h3 class="subtitle">Calendario de asistencia</h3>
+<div class="calendar-head">
+<button type="button" class="secondary" id="att-prev-month">‹ Anterior</button>
+<strong id="attendance-calendar-title"></strong>
+<button type="button" class="secondary" id="att-next-month">Siguiente ›</button>
+</div>
+<div class="calendar" id="attendance-calendar-grid"></div>
+
+<h3 class="subtitle" id="attendance-selected-title">Detalle del día</h3>
+<div id="attendance-day-detail"></div>
 </div>
 </section>
 
@@ -909,7 +973,7 @@ body{background:white;color:black}
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 import{getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
-import{getFirestore,collection,addDoc,updateDoc,deleteDoc,doc,onSnapshot,query,orderBy,runTransaction}from"https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+import{getFirestore,collection,addDoc,updateDoc,deleteDoc,doc,setDoc,onSnapshot,query,orderBy,runTransaction}from"https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
 const firebaseConfig={
 apiKey:"AIzaSyAJHmfSW2gu3wdjcPWJkQ2jTFNI90Odl9A",
@@ -932,12 +996,16 @@ let allClients=[];
 let allLoans=[];
 let cashMovements=[];
 let weeklyDiscounts=[];
+let attendanceRecords=[];
 let unsubscribeClients=null;
 let unsubscribeLoans=null;
 let unsubscribeCash=null;
 let unsubscribeDiscounts=null;
+let unsubscribeAttendance=null;
 let calendarDate=new Date();
 let selectedDate=localDateString(new Date());
+let attendanceMonthDate=new Date();
+let selectedAttendanceDate=localDateString(new Date());
 let profileDni=null;
 let profileClientId=null;
 let currentWaText="";
@@ -952,6 +1020,7 @@ collections:"Calendario",
 statistics:"Estadísticas",
 commissions:"Comisiones",
 payments:"Pagos",
+attendance:"Asistencia",
 notifications:"Avisos",
 settings:"Configuración"
 };
@@ -1078,6 +1147,7 @@ if(page==="collections")renderCalendar();
 if(page==="statistics")renderStatistics();
 if(page==="commissions")renderCommissions();
 if(page==="payments")renderWeeklyPayments();
+if(page==="attendance")renderAttendance();
 if(page==="notifications")renderNotifications();
 if(page==="settings")updateAdminSettingsUI();
 }
@@ -1173,6 +1243,7 @@ updateAdminSettingsUI();
 subscribeData();
 subscribeCash();
 subscribeWeeklyDiscounts();
+subscribeAttendance();
 startNotificationChecks();
 }else{
 currentUserEmail="Panel de gestión";
@@ -1183,8 +1254,10 @@ if(unsubscribeClients)unsubscribeClients();
 if(unsubscribeLoans)unsubscribeLoans();
 if(unsubscribeCash)unsubscribeCash();
 if(unsubscribeDiscounts)unsubscribeDiscounts();
+if(unsubscribeAttendance)unsubscribeAttendance();
 cashMovements=[];
 weeklyDiscounts=[];
+attendanceRecords=[];
 if(notificationTimer)clearInterval(notificationTimer);
 }
 });
@@ -1973,6 +2046,148 @@ $("weekly-discount-form").reset();
 status.textContent="";
 }catch(err){
 status.textContent="Error: "+err.message;
+}finally{
+btn.disabled=false;
+}
+});
+
+// ASISTENCIA DEL EMPLEADO
+function subscribeAttendance(){
+if(unsubscribeAttendance)unsubscribeAttendance();
+unsubscribeAttendance=onSnapshot(query(collection(db,"attendance_records"),orderBy("date","desc")),snapshot=>{
+attendanceRecords=snapshot.docs.map(d=>({id:d.id,...d.data()}));
+renderAttendance();
+},error=>{
+console.error("Error de asistencia:",error);
+$("attendance-day-detail").innerHTML='<div class="empty">No se pudieron cargar los registros de asistencia.</div>';
+});
+}
+
+function attendanceForDate(dateStr){
+const uid=auth.currentUser?.uid||"";
+const email=(auth.currentUser?.email||"").toLowerCase();
+const matches=attendanceRecords.filter(r=>{
+if(r.date!==dateStr)return false;
+if(uid&&r.userId)return r.userId===uid;
+if(email&&r.userEmail)return String(r.userEmail).toLowerCase()===email;
+return true;
+});
+return matches[0]||null;
+}
+
+function renderAttendance(){
+const todayStr=localDateString(new Date());
+const todayRecord=attendanceForDate(todayStr);
+
+$("attendance-today-label").textContent=`Hoy · ${fmtDate(todayStr)}`;
+if(todayRecord){
+const timeStr=todayRecord.markedAt?new Date(todayRecord.markedAt).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"}):"";
+$("attendance-today-status").textContent="Firmada";
+$("attendance-today-status").className="value green-text";
+$("attendance-today-badge").textContent=timeStr?`Firmada ${timeStr}`:"Firmada";
+$("attendance-today-badge").className="badge ok";
+$("attendance-today-detail").textContent=`Asistencia registrada${timeStr?` a las ${timeStr}`:""}${todayRecord.note?` · "${todayRecord.note}"`:""}.`;
+$("sign-attendance-btn").textContent="Actualizar firma de hoy";
+if(!$("attendance-note").value&&todayRecord.note){
+$("attendance-note").value=todayRecord.note;
+}
+}else{
+$("attendance-today-status").textContent="Sin firmar";
+$("attendance-today-status").className="value orange-text";
+$("attendance-today-badge").textContent="Pendiente";
+$("attendance-today-badge").className="badge warn";
+$("attendance-today-detail").textContent="Todavía no marcaste tu asistencia de hoy.";
+$("sign-attendance-btn").textContent="Firmar asistencia hoy";
+}
+
+const year=attendanceMonthDate.getFullYear();
+const month=attendanceMonthDate.getMonth();
+$("attendance-calendar-title").textContent=attendanceMonthDate.toLocaleDateString("es-AR",{month:"long",year:"numeric"});
+
+const monthPrefix=`${year}-${String(month+1).padStart(2,"0")}-`;
+const uid=auth.currentUser?.uid||"";
+const email=(auth.currentUser?.email||"").toLowerCase();
+const monthCount=attendanceRecords.filter(r=>{
+if(!String(r.date||"").startsWith(monthPrefix))return false;
+if(uid&&r.userId)return r.userId===uid;
+if(email&&r.userEmail)return String(r.userEmail).toLowerCase()===email;
+return true;
+}).length;
+$("attendance-month-count").textContent=monthCount;
+
+const first=new Date(year,month,1).getDay();
+const days=new Date(year,month+1,0).getDate();
+let html=["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"].map(x=>`<div class="weekday">${x}</div>`).join("");
+for(let i=0;i<first;i++)html+='<div class="day empty"></div>';
+for(let day=1;day<=days;day++){
+const date=localDateString(new Date(year,month,day));
+const rec=attendanceForDate(date);
+const timeShort=rec?.markedAt?new Date(rec.markedAt).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"}):"";
+html+=`
+<div class="day ${selectedAttendanceDate===date?"selected":""} ${date===todayStr?"today":""} ${rec?"attended":""}" data-att-date="${date}">
+<strong>${day}</strong>
+${rec?`<div class="day-mark">✓ Presente${timeShort?` · ${timeShort}`:""}</div>`:""}
+</div>`;
+}
+$("attendance-calendar-grid").innerHTML=html;
+$("attendance-calendar-grid").querySelectorAll("[data-att-date]").forEach(el=>{
+el.onclick=()=>{selectedAttendanceDate=el.dataset.attDate;renderAttendance()};
+});
+
+renderAttendanceDayDetail();
+}
+
+function renderAttendanceDayDetail(){
+const rec=attendanceForDate(selectedAttendanceDate);
+$("attendance-selected-title").textContent="Detalle del "+fmtDate(selectedAttendanceDate);
+if(!rec){
+$("attendance-day-detail").innerHTML='<div class="empty">No hay asistencia firmada para este día.</div>';
+return;
+}
+const markedDate=rec.markedAt?new Date(rec.markedAt).toLocaleString("es-AR"):"Sin hora registrada";
+$("attendance-day-detail").innerHTML=`
+<div class="item">
+<div class="row">
+<strong>Asistencia confirmada</strong>
+<span class="badge ok">Presente</span>
+</div>
+<p class="body-copy"><strong>Empleado:</strong> ${esc(formatActorName(rec.userEmail||auth.currentUser?.email||"Usuario"))}</p>
+<p class="muted"><strong>Hora de firma:</strong> ${esc(markedDate)}</p>
+<p class="muted"><strong>Aclaración:</strong> ${esc(rec.note||"Sin aclaración")}</p>
+</div>`;
+}
+
+$("att-prev-month").onclick=()=>{attendanceMonthDate=new Date(attendanceMonthDate.getFullYear(),attendanceMonthDate.getMonth()-1,1);renderAttendance()};
+$("att-next-month").onclick=()=>{attendanceMonthDate=new Date(attendanceMonthDate.getFullYear(),attendanceMonthDate.getMonth()+1,1);renderAttendance()};
+
+$("attendance-form").addEventListener("submit",async e=>{
+e.preventDefault();
+const user=auth.currentUser;
+if(!user)return;
+const todayStr=localDateString(new Date());
+const note=$("attendance-note").value.trim();
+const status=$("attendance-status");
+const btn=$("sign-attendance-btn");
+const docId=`${user.uid}_${todayStr}`;
+const nowIso=new Date().toISOString();
+
+btn.disabled=true;
+status.textContent="Firmando...";
+try{
+await setDoc(doc(db,"attendance_records",docId),{
+date:todayStr,
+userId:user.uid,
+userEmail:user.email||"",
+note,
+markedAt:nowIso,
+deviceInfo:navigator.userAgent||""
+},{merge:true});
+selectedAttendanceDate=todayStr;
+attendanceMonthDate=new Date();
+status.textContent="Asistencia firmada.";
+setTimeout(()=>{status.textContent="";},2000);
+}catch(err){
+status.textContent="Error al firmar: "+err.message;
 }finally{
 btn.disabled=false;
 }
